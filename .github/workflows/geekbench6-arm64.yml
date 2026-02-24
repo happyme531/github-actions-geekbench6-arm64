@@ -1,0 +1,67 @@
+name: Geekbench 6 on GitHub Actions ARM64
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download and run Geekbench 6
+        shell: bash
+        env:
+          GEEKBENCH_URL: https://cdn.geekbench.com/Geekbench-6.4.0-LinuxARMPreview.tar.gz
+        run: |
+          set -euo pipefail
+
+          mkdir -p out
+          curl -fL "$GEEKBENCH_URL" -o out/geekbench6.tar.gz
+          tar -xzf out/geekbench6.tar.gz -C out
+
+          GB_BIN="$(find out -type f -name geekbench6 | head -n1)"
+          if [[ -z "${GB_BIN}" ]]; then
+            echo "Failed to locate geekbench6 binary"
+            exit 1
+          fi
+
+          chmod +x "$GB_BIN"
+          "$GB_BIN" | tee out/geekbench6-result.txt
+
+      - name: Extract scores
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          single="$(grep -E 'Single-Core Score' out/geekbench6-result.txt | grep -Eo '[0-9]+' | head -n1 || true)"
+          multi="$(grep -E 'Multi-Core Score' out/geekbench6-result.txt | grep -Eo '[0-9]+' | head -n1 || true)"
+
+          {
+            echo "## Geekbench 6 (Ubuntu 22.04 ARM64)"
+            echo
+            if [[ -n "${single}" ]]; then
+              echo "- Single-Core: ${single}"
+            else
+              echo "- Single-Core: (not found in output)"
+            fi
+            if [[ -n "${multi}" ]]; then
+              echo "- Multi-Core: ${multi}"
+            else
+              echo "- Multi-Core: (not found in output)"
+            fi
+            echo
+            echo "Raw output is uploaded as artifact: geekbench6-result"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geekbench6-result
+          path: out/geekbench6-result.txt
+          if-no-files-found: error
